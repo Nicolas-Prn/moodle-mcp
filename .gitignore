@@ -1,0 +1,17 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Secrets (moodle-mcp itself stores them in ~/.config/moodle-mcp, never in the repo)
+.env
+.env.*
+config.json
+
+.DS_Store

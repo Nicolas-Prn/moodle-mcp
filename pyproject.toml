@@ -1,0 +1,26 @@
+[project]
+name = "moodle-mcp"
+version = "0.1.0"
+description = "MCP server giving AI assistants (Claude, Codex, Cursor...) read access to your Moodle courses."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Nicolas Pruneau" }]
+requires-python = ">=3.10"
+keywords = ["mcp", "moodle", "claude", "ai", "university"]
+dependencies = [
+    "mcp>=2.3.0,<3",
+    "pypdf>=6.0",
+]
+
+[project.scripts]
+moodle-mcp = "moodle_mcp.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Nicolas-Prn/moodle-mcp"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
