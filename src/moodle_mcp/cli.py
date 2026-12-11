@@ -133,7 +133,7 @@ def install(names: list[str] | None, yes: bool, remove: bool = False) -> None:
 def token_instructions(url: str) -> str:
     launch = f"{url}/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=1&urlscheme=moodlemobile"
     return f"""\
-Get your Moodle token (it gives read access to your courses; keep it private):
+Get your Moodle token (it gives access to your Moodle account; keep it private):
 
   Option A — Security keys page (easiest, if your Moodle shows it)
     1. Log in to {url} in your browser.

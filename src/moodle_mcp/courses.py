@@ -54,7 +54,7 @@ class MoodleFile:
 
 
 class Catalog:
-    """Cached, read-only view of the user's courses."""
+    """Cached view of the user's courses."""
 
     def __init__(self, moodle: Moodle):
         self.m = moodle
@@ -67,6 +67,10 @@ class Catalog:
         value = self.m.call(fn, **params)
         self._cache[key] = (time.time(), value)
         return value
+
+    def forget(self, key: Any) -> None:
+        """Drop a cached answer after changing it on Moodle (e.g. "courses" after an enrolment)."""
+        self._cache.pop(key, None)
 
     def site(self) -> dict:
         return self._cached("site", "core_webservice_get_site_info")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -60,6 +61,38 @@ class Moodle:
         if isinstance(res, dict) and "exception" in res:
             raise MoodleError(f"{fn}: {res.get('errorcode')}: {self._scrub(str(res.get('message')))}")
         return res
+
+    def upload(self, path: Path, itemid: int = 0, filename: str | None = None) -> int:
+        """Upload a local file to the user's draft area and return the draft item id.
+
+        Pass the id returned by a first upload as `itemid` to put several files in the same draft area.
+        Never retried: after a timeout the file may already be stored, and a retry would fail as a duplicate.
+        """
+        name = filename or path.name
+        boundary = f"----moodle-mcp-{uuid.uuid4().hex}"
+        fields = {"token": self._token, "filearea": "draft", "itemid": str(itemid), "filepath": "/"}
+        head = b"".join(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+            for k, v in fields.items()
+        )
+        quoted = name.replace("\\", "_").replace('"', "%22").replace("\r", "").replace("\n", "")
+        head += (f'--{boundary}\r\nContent-Disposition: form-data; name="file_1"; filename="{quoted}"\r\n'
+                 "Content-Type: application/octet-stream\r\n\r\n").encode()
+        body = head + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+        req = urllib.request.Request(
+            f"{self.url}/webservice/upload.php", body,
+            headers={"User-Agent": USER_AGENT, "Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                res = json.load(r)
+        except (OSError, ValueError) as e:
+            raise MoodleError(self._scrub(f"uploading {name}: {e}")) from None
+        if isinstance(res, dict):  # an exception (e.g. uploads disabled for this token's service)
+            raise MoodleError(self._scrub(f"uploading {name}: {res.get('errorcode') or ''} {res.get('error') or res.get('message') or res}".strip()))
+        if not res or res[0].get("error") or "itemid" not in res[0]:
+            raise MoodleError(self._scrub(f"uploading {name}: {(res[0].get('error') if res else 'empty response')}"))
+        return int(res[0]["itemid"])
 
     def owns(self, url: str) -> bool:
         return url.startswith(self.url + "/")
