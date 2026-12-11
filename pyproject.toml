@@ -1,7 +1,7 @@
 [project]
 name = "moodle-mcp"
-version = "0.1.0"
-description = "MCP server giving AI assistants (Claude, Codex, Cursor...) read access to your Moodle courses."
+version = "0.2.0"
+description = "MCP server giving AI assistants (Claude, Codex, Cursor...) access to your Moodle courses: read material, enrol, hand in assignments."
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Nicolas Pruneau" }]

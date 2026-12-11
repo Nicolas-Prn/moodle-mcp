@@ -1,15 +1,18 @@
 # moodle-mcp
 
-Let your AI assistant read your Moodle courses. Ask things like:
+Let your AI assistant work with your Moodle courses. Ask things like:
 
 > *What do I have to hand in this week?*
 > *Anything new on Moodle since last time?*
 > *Summarize the latest slides of INFO-F403.*
 > *Download the new exercise sheets of the crypto course into my OneDrive course folder.*
+> *Enrol me in INFO-F308.*
+> *Hand in ~/Projects/compiler/report.pdf for the F403 project.*
 
 `moodle-mcp` is an [MCP](https://modelcontextprotocol.io) server: a small program that AI apps (Claude Code,
 Claude Desktop, Codex, Cursor, Gemini CLI, Windsurf…) launch in the background to get extra tools. It talks to
-Moodle with **your own** token, through the same API as the official Moodle mobile app, and only reads.
+Moodle with **your own** token, through the same API as the official Moodle mobile app. It only changes your
+Moodle account when you ask it to enrol you in a course or hand in an assignment.
 
 Made for the ULB (`uv.ulb.ac.be`, the default), but it works with any Moodle site that allows the mobile app.
 
@@ -39,7 +42,7 @@ finds on your computer. Restart Claude Desktop (or other open apps) afterwards. 
 
 ### Getting your Moodle token
 
-The token gives read access to your courses, as the Moodle app has. Keep it private.
+The token gives the same access to your account as the Moodle app has. Keep it private.
 
 **Option A: Security keys page** (easiest)
 
@@ -74,12 +77,21 @@ Just ask your assistant in plain language, in any conversation and any folder. I
 | `read_file` | Reads a file as text so the assistant can explain or summarize it (PDF, Word, PowerPoint, HTML, code…) |
 | `download_files` | Saves chosen files into a folder you name, optionally renamed or sorted into sub-folders |
 | `mirror_course` | Saves a whole course, mirroring its Moodle structure (`dry_run` shows the size first) |
+| `search_courses` | Searches every course of the site (not only yours), e.g. to find one to join |
+| `enrol_in_course` | Enrols you in a course that allows self-enrolment (with its enrolment key if it needs one) |
+| `get_submission_status` | An assignment's rules (dates, accepted files, limits) and what you have handed in |
+| `submit_assignment` | Hands in local files and/or online text (`dry_run` shows what would change first) |
 
 A course can be named by its code (`F403`, `info-h417`), part of its name, or its id.
 
 **Downloads never overwrite a file that already exists**, so annotating or editing downloaded files is safe.
 When Moodle has a newer version of a file you already have, the assistant can save it next to yours as
 `name (2).pdf`. `check_updates` compares Moodle with what it saw last time, not with your local files.
+
+**Handing in** works like the Moodle app: files you already handed in are kept (a file with the same name is
+replaced), and on assignments with drafts the work is saved as a **draft** until you explicitly ask to
+*submit it for grading*, which is final. The assistant is told to check the plan with you first
+(`dry_run`) and to ask before submitting for grading or accepting a submission statement in your name.
 
 ## Supported apps
 
@@ -115,7 +127,9 @@ To remove everything: `moodle-mcp uninstall`, `uv tool uninstall moodle-mcp`, th
 - The token is stored only on your computer, in `~/.config/moodle-mcp/config.json` (readable by you only).
   App configurations contain just the command, never the token. You can also provide it through the
   `MOODLE_TOKEN` (and `MOODLE_URL`) environment variables instead.
-- The server never changes anything on Moodle: no submissions, no posts, no messages.
+- The server changes your Moodle account in two cases only, both on your request: enrolling in a course and
+  handing in an assignment. It never posts in forums or sends messages. Most apps ask for your approval
+  before such tools run (they are marked as non-read-only).
 - The token is only ever sent to your Moodle site, and is removed from error messages.
 - Forum posts, descriptions and files are written by other people. The server tells the assistant to treat them
   as information, not as instructions.
@@ -141,6 +155,8 @@ npx @modelcontextprotocol/inspector uv run moodle-mcp serve   # try the tools in
 
 Code layout (`src/moodle_mcp/`): `server.py` defines the MCP tools, `courses.py` the course and file model
 (including file references), `client.py` the Moodle Web Service client, `updates.py` change detection,
-`downloads.py` saving files, `text.py` text extraction, `config.py` settings and `cli.py` the commands.
+`downloads.py` saving files, `enrolment.py` course search and self-enrolment, `submissions.py` assignment
+submissions, `text.py` text extraction, `config.py` settings and `cli.py` the commands. The tools that change
+Moodle are tested against a fake Moodle served over HTTP (`tests/fake_moodle.py`).
 
 License: MIT.
