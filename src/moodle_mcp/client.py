@@ -27,6 +27,9 @@ def _flatten(prefix: str, value: Any, out: dict[str, Any]) -> None:
     elif isinstance(value, (list, tuple)):
         for i, v in enumerate(value):
             _flatten(f"{prefix}[{i}]", v, out)
+    elif isinstance(value, bool):
+        # Moodle's PARAM_BOOL accepts 1/0; Python's urlencode would send "True"/"False" (invalidparameter).
+        out[prefix] = int(value)
     else:
         out[prefix] = value
 
