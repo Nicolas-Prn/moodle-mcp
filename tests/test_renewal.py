@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from moodle_mcp import cli, config, renewal, server
+from moodle_mcp import cli, config, renewal, server, sharing
 from moodle_mcp.client import Moodle, TokenRejectedError
 
 from fake_moodle import TOKEN, State, serve
@@ -186,6 +186,34 @@ def test_without_link_handler_or_with_env_token(moodle, browser, monkeypatch):
     with pytest.raises(ToolError, match="MOODLE_TOKEN"):
         server.list_courses()
     assert not browser.opened
+
+
+def test_new_token_is_shared(home, monkeypatch, capsys):
+    monkeypatch.setattr(renewal, "supported", lambda: False)
+    config.save(config.Settings("https://m.example", TOKEN))
+    received = home / "received"
+    script = "import sys, pathlib; pathlib.Path(sys.argv[1]).write_text(sys.stdin.read())"
+    cli.main(["share", sys.executable, "-c", script, str(received)])
+    assert received.read_text() == TOKEN + "\n" and sharing.up_to_date()
+    assert TOKEN not in capsys.readouterr().out + (home / "share.json").read_text()
+
+    received.unlink()
+    assert sharing.send() is None and not received.exists()  # already sent
+    config.save(config.Settings("https://m.example", OLD))
+    (home / "callback.link").write_text("x")
+    monkeypatch.setattr(renewal, "accept_link", lambda link: None)
+    cli.main(["accept-link"])
+    assert received.read_text() == OLD + "\n"
+
+
+def test_unreachable_computer_is_retried(home):
+    config.save(config.Settings("https://m.example", TOKEN))
+    sharing.configure([sys.executable, "-c", "import sys; sys.exit('refused ' + sys.stdin.read())"])
+    assert sharing.send() == "refused <token>" and not sharing.up_to_date()
+    sharing.configure(["/does/not/exist"])
+    assert sharing.send() == "FileNotFoundError"
+    sharing.stop()
+    assert sharing.up_to_date()
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="the link handler is a macOS app")

@@ -10,7 +10,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 
-from . import __version__, config, downloads, enrolment, renewal, submissions, updates
+from . import __version__, config, downloads, enrolment, renewal, sharing, submissions, updates
 from .client import Moodle, MoodleError
 from .courses import Catalog, clean, fmt_date, fmt_size
 from .text import extract, html_to_text
@@ -56,6 +56,7 @@ def catalog() -> Catalog:
     global _catalog
     if _catalog is None:
         _catalog = Catalog(Moodle(config.load(), renew=renewal.renew))
+        sharing.send_in_background()
     return _catalog
 
 

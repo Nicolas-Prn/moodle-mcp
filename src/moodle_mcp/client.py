@@ -33,7 +33,8 @@ class TokenRejectedError(MoodleError):
 
     HELP = (
         "Moodle no longer accepts the saved token (expired or reset). Ask the user to run `moodle-mcp renew` in a "
-        "terminal: it opens the Moodle login page and saves a new token."
+        "terminal on their Mac: it opens the Moodle login page and saves a new token, there and on the computer set "
+        "up with `moodle-mcp share`. Without a Mac, `moodle-mcp setup --new-token` replaces the token by hand."
     )
 
 

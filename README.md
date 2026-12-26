@@ -85,6 +85,20 @@ your password, and two-factor authentication or session limits work as usual. Th
 
 On Windows and Linux this is not available yet: run `moodle-mcp setup --new-token`.
 
+### Sharing the token with a server of yours
+
+An assistant that runs on a home server has no browser to log in with. Your Mac can send it each new token, over SSH
+for example. Install moodle-mcp on the server, then run this once on the Mac:
+
+```sh
+moodle-mcp share ssh -o BatchMode=yes my-server moodle-mcp setup --token-stdin --no-install --url https://uv.ulb.ac.be
+```
+
+The command receives the token on its standard input. It runs after each renewal, and again later if the server could
+not be reached. The assistant on the server picks up the new token without a restart. It cannot open the login page
+itself: if it needs a new token first, use moodle-mcp on the Mac or run `moodle-mcp renew` there.
+`moodle-mcp share --stop` ends the sharing.
+
 ## Using it
 
 Just ask your assistant in plain language, in any conversation and any folder. It picks the right tools:
@@ -139,6 +153,7 @@ the internet, while this one runs on your computer (which is also why your token
 ```sh
 moodle-mcp setup              # save or replace your token, then register in your AI apps
 moodle-mcp renew              # get a new token through your browser, and turn on automatic renewal (macOS)
+moodle-mcp share <command>    # send each new token to another computer of yours (see above)
 moodle-mcp status             # check the token and see which apps were detected
 moodle-mcp install [apps...]  # register again (e.g. after installing a new app): claude-code, claude-desktop, codex, cursor, gemini, windsurf
 moodle-mcp uninstall          # unregister from the apps
@@ -158,7 +173,8 @@ To remove everything: `moodle-mcp uninstall`, `uv tool uninstall moodle-mcp`, th
 - Automatic renewal uses a small app, `~/.config/moodle-mcp/Moodle MCP Login.app`, built on your Mac, which receives
   the `moodle-mcp://` link Moodle sends at the end of the login. The link is only accepted if it answers a login page
   that moodle-mcp opened itself, so another website cannot slip in a token. `moodle-mcp uninstall` removes the app.
-- The token is only ever sent to your Moodle site, and is removed from error messages.
+- The token is only ever sent to your Moodle site (and to your own computer if you set up `moodle-mcp share`),
+  and is removed from error messages.
 - Forum posts, descriptions and files are written by other people. The server tells the assistant to treat them
   as information, not as instructions.
 - To revoke access, use **Reset** on the Security keys page, then run `moodle-mcp setup --new-token`.
@@ -186,7 +202,8 @@ npx @modelcontextprotocol/inspector uv run moodle-mcp serve   # try the tools in
 ```
 
 Code layout (`src/moodle_mcp/`): `server.py` defines the MCP tools, `courses.py` the course and file model
-(including file references), `client.py` the Moodle Web Service client, `renewal.py` token renewal through the browser, `updates.py` change detection,
+(including file references), `client.py` the Moodle Web Service client, `renewal.py` token renewal through the browser,
+`sharing.py` sending it to another computer, `updates.py` change detection,
 `downloads.py` saving files, `enrolment.py` course search and self-enrolment, `submissions.py` assignment
 submissions, `text.py` text extraction, `config.py` settings and `cli.py` the commands. The tools that change
 Moodle and the token renewal are tested against a fake Moodle served over HTTP (`tests/fake_moodle.py`).

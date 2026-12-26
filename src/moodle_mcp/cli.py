@@ -1,4 +1,4 @@
-"""Command line: `moodle-mcp setup | renew | install | uninstall | status | serve`."""
+"""Command line: `moodle-mcp setup | renew | share | install | uninstall | status | serve`."""
 from __future__ import annotations
 
 import argparse
@@ -7,13 +7,14 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import webbrowser
 from pathlib import Path
 
-from . import __version__, config, renewal
+from . import __version__, config, renewal, sharing
 from .client import Moodle, MoodleError
 
 NAME = "moodle"
@@ -170,6 +171,21 @@ def renew(wait: float) -> None:
     print(f"✓ Connected to {site['sitename']} as {site['fullname']}.")
 
 
+def share(command: list[str], stop: bool) -> None:
+    if stop:
+        sharing.stop()
+        print("✓ New tokens stay on this computer.")
+        return
+    if command:
+        sharing.configure(command)
+    elif not sharing.load():
+        sys.exit("Nothing is shared. Give the command that receives the token on its standard input (see the README).")
+    print("Sharing with: " + shlex.join(sharing.load()["command"]))
+    if problem := sharing.send():
+        sys.exit(f"✗ The token could not be sent: {problem}")
+    print("✓ The other computer has the current token.")
+
+
 def setup(args) -> None:
     print(f"moodle-mcp {__version__} setup\n")
     try:
@@ -226,6 +242,8 @@ def status() -> None:
     if renewal.supported():
         on = renewal.handler_app().exists()
         print("automatic renewal: " + ("on" if on else "off (run `moodle-mcp renew` to turn it on)"))
+    if sharing.load():
+        print("shared with the other computer: " + ("yes" if sharing.up_to_date() else "not yet (run `moodle-mcp share`)"))
     print("server command: " + " ".join(server_command()))
     for key, (label, detect, _) in CLIENTS.items():
         print(f"  {label:15} {'detected' if detect() else '-'}")
@@ -248,6 +266,9 @@ def main(argv: list[str] | None = None) -> None:
         i.add_argument("-y", "--yes", action="store_true")
     r = sub.add_parser("renew", help="get a new token through your browser, and turn on automatic renewal (macOS)")
     r.add_argument("--wait", type=float, default=300, help="seconds to wait for the login (default 300)")
+    sh = sub.add_parser("share", help="send each new token to another computer of yours")
+    sh.add_argument("--stop", action="store_true", help="stop sharing")
+    sh.add_argument("command", nargs=argparse.REMAINDER, help="command that receives the token on standard input")
     sub.add_parser("accept-link")  # run by the link handler app
     sub.add_parser("status", help="check the token and show detected apps")
     args = p.parse_args(argv)
@@ -275,11 +296,14 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(f"✗ {e}")
         except subprocess.CalledProcessError as e:
             sys.exit(f"✗ The link handler could not be built: {e}")
+    elif args.cmd == "share":
+        share(args.command, args.stop)
     elif args.cmd == "accept-link":
         try:
             renewal.accept_link_file()
         except ValueError as e:
             sys.exit(str(e))
+        sharing.send()
     elif args.cmd == "status":
         status()
     else:
