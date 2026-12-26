@@ -59,7 +59,45 @@ The token gives the same access to your account as the Moodle app has. Keep it p
 4. Click the `launch.php` request (it shows as failed, that's expected). Under *Response Headers*, copy the
    whole `location` value (`moodlemobile://token=…`) and paste it into `moodle-mcp setup`, which decodes it.
 
+**On a Mac**, once moodle-mcp is installed, `moodle-mcp renew` does all this for you: it opens the Moodle login page
+and saves the token without copying anything.
+
 For another university, replace `uv.ulb.ac.be` with your Moodle address and run `moodle-mcp setup --url <address>`.
+
+### When Moodle resets the token
+
+Some universities reset the tokens regularly, sometimes every day. On a Mac, moodle-mcp then gets a new one by
+itself, the way the Moodle app does:
+
+1. A request is refused because the token no longer exists. moodle-mcp opens Moodle's official mobile login page
+   in your default browser.
+2. **You are still logged in to your university**: a tab opens, the new token is saved, and your request goes
+   through. You have nothing to do.
+3. **Your login has expired**: the page asks you to log in as usual, and the assistant tells you so. If you are done
+   within 45 seconds the request goes through; otherwise just ask again. There is nothing to copy.
+
+To turn it on, run `moodle-mcp renew` once (`setup` does it too). The first time, your browser asks whether Moodle
+may open **Moodle MCP Login**: accept, and tick "always allow".
+
+How often you have to log in depends on your university, and moodle-mcp does not try to get around it: it never sees
+your password, and two-factor authentication or session limits work as usual. The page is opened again after
+5 minutes at the earliest, then less and less often as long as nobody logs in, so tabs do not pile up.
+
+On Windows and Linux this is not available yet: run `moodle-mcp setup --new-token`.
+
+### Sharing the token with a server of yours
+
+An assistant that runs on a home server has no browser to log in with. Your Mac can send it each new token, over SSH
+for example. Install moodle-mcp on the server, then run this once on the Mac:
+
+```sh
+moodle-mcp share ssh -o BatchMode=yes my-server moodle-mcp setup --token-stdin --no-install --url https://uv.ulb.ac.be
+```
+
+The command receives the token on its standard input. It runs after each renewal, and again later if the server could
+not be reached. The assistant on the server picks up the new token without a restart. It cannot open the login page
+itself: if it needs a new token first, use moodle-mcp on the Mac or run `moodle-mcp renew` there.
+`moodle-mcp share --stop` ends the sharing.
 
 ## Using it
 
@@ -114,6 +152,8 @@ the internet, while this one runs on your computer (which is also why your token
 
 ```sh
 moodle-mcp setup              # save or replace your token, then register in your AI apps
+moodle-mcp renew              # get a new token through your browser, and turn on automatic renewal (macOS)
+moodle-mcp share <command>    # send each new token to another computer of yours (see above)
 moodle-mcp status             # check the token and see which apps were detected
 moodle-mcp install [apps...]  # register again (e.g. after installing a new app): claude-code, claude-desktop, codex, cursor, gemini, windsurf
 moodle-mcp uninstall          # unregister from the apps
@@ -130,7 +170,11 @@ To remove everything: `moodle-mcp uninstall`, `uv tool uninstall moodle-mcp`, th
 - The server changes your Moodle account in two cases only, both on your request: enrolling in a course and
   handing in an assignment. It never posts in forums or sends messages. Most apps ask for your approval
   before such tools run (they are marked as non-read-only).
-- The token is only ever sent to your Moodle site, and is removed from error messages.
+- Automatic renewal uses a small app, `~/.config/moodle-mcp/Moodle MCP Login.app`, built on your Mac, which receives
+  the `moodle-mcp://` link Moodle sends at the end of the login. The link is only accepted if it answers a login page
+  that moodle-mcp opened itself, so another website cannot slip in a token. `moodle-mcp uninstall` removes the app.
+- The token is only ever sent to your Moodle site (and to your own computer if you set up `moodle-mcp share`),
+  and is removed from error messages.
 - Forum posts, descriptions and files are written by other people. The server tells the assistant to treat them
   as information, not as instructions.
 - To revoke access, use **Reset** on the Security keys page, then run `moodle-mcp setup --new-token`.
@@ -139,7 +183,11 @@ To remove everything: `moodle-mcp uninstall`, `uv tool uninstall moodle-mcp`, th
 
 - **The assistant doesn't see the Moodle tools**: restart the app, then run `moodle-mcp status`. In Claude Code,
   `/mcp` lists connected servers.
-- **"invalidtoken" or "No Moodle token configured"**: run `moodle-mcp setup --new-token`.
+- **"Login needed"**: log in on the page that was opened, then ask again. If you closed it, run `moodle-mcp renew`.
+- **"Moodle no longer accepts the saved token" or "No Moodle token configured"**: run `moodle-mcp renew` on a Mac,
+  `moodle-mcp setup --new-token` elsewhere.
+- **The login page stays blank after you log in**: that is normal, you can close the tab. If the assistant still asks
+  you to log in, your browser did not open "Moodle MCP Login": run `moodle-mcp renew` and accept when it asks.
 - **A big `mirror_course` times out**: some apps stop waiting after a minute or two. Downloads already finished
   are kept, so asking again resumes where it stopped.
 
@@ -154,9 +202,10 @@ npx @modelcontextprotocol/inspector uv run moodle-mcp serve   # try the tools in
 ```
 
 Code layout (`src/moodle_mcp/`): `server.py` defines the MCP tools, `courses.py` the course and file model
-(including file references), `client.py` the Moodle Web Service client, `updates.py` change detection,
+(including file references), `client.py` the Moodle Web Service client, `renewal.py` token renewal through the browser,
+`sharing.py` sending it to another computer, `updates.py` change detection,
 `downloads.py` saving files, `enrolment.py` course search and self-enrolment, `submissions.py` assignment
 submissions, `text.py` text extraction, `config.py` settings and `cli.py` the commands. The tools that change
-Moodle are tested against a fake Moodle served over HTTP (`tests/fake_moodle.py`).
+Moodle and the token renewal are tested against a fake Moodle served over HTTP (`tests/fake_moodle.py`).
 
 License: MIT.

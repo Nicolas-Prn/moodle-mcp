@@ -1,23 +1,41 @@
-"""Minimal Moodle Web Service client (REST protocol, stdlib only)."""
+"""Minimal Moodle Web Service client (REST protocol, stdlib only).
+
+When Moodle refuses the token, the client asks its `renew` callback for another one and repeats the request
+once. This is safe for requests that change something too: Moodle checks the token before doing anything.
+"""
 from __future__ import annotations
 
 import json
 import os
+import threading
 import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 from . import __version__
 from .config import Settings
 
 USER_AGENT = f"moodle-mcp/{__version__}"
+REJECTED = ("invalidtoken", "invalidtimedtoken")
+
+T = TypeVar("T")
 
 
 class MoodleError(RuntimeError):
     pass
+
+
+class TokenRejectedError(MoodleError):
+    """Moodle no longer accepts the token (expired, reset or revoked)."""
+
+    HELP = (
+        "Moodle no longer accepts the saved token (expired or reset). Ask the user to run `moodle-mcp renew` in a "
+        "terminal on their Mac: it opens the Moodle login page and saves a new token, there and on the computer set "
+        "up with `moodle-mcp share`. Without a Mac, `moodle-mcp setup --new-token` replaces the token by hand."
+    )
 
 
 def _flatten(prefix: str, value: Any, out: dict[str, Any]) -> None:
@@ -35,15 +53,33 @@ def _flatten(prefix: str, value: Any, out: dict[str, Any]) -> None:
 
 
 class Moodle:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, renew: Callable[[str, str], str] | None = None):
+        """`renew(url, rejected_token)` returns a new token or raises a MoodleError telling what to do."""
         self.url = settings.url
         self._token = settings.token
+        self._renew = renew
+        self._renew_lock = threading.Lock()
+
+    def _with_token(self, request: Callable[[], T]) -> T:
+        used = self._token
+        try:
+            return request()
+        except TokenRejectedError:
+            if self._renew is None:
+                raise
+        with self._renew_lock:  # parallel downloads all fail together: renew once
+            if self._token == used:
+                self._token = self._renew(self.url, used)
+        return request()
 
     def _scrub(self, text: str) -> str:
         # Error messages end up in the model's context; never let the token leak there.
         return text.replace(self._token, "<token>")
 
     def call(self, fn: str, **params: Any) -> Any:
+        return self._with_token(lambda: self._call(fn, params))
+
+    def _call(self, fn: str, params: dict[str, Any]) -> Any:
         data: dict[str, Any] = {"wstoken": self._token, "wsfunction": fn, "moodlewsrestformat": "json"}
         for k, v in params.items():
             if v is not None:
@@ -62,6 +98,8 @@ class Moodle:
                 if attempt == 3:
                     raise MoodleError(self._scrub(f"{fn}: cannot reach {self.url} ({e})")) from None
         if isinstance(res, dict) and "exception" in res:
+            if res.get("errorcode") in REJECTED:
+                raise TokenRejectedError(TokenRejectedError.HELP)
             raise MoodleError(f"{fn}: {res.get('errorcode')}: {self._scrub(str(res.get('message')))}")
         return res
 
@@ -69,8 +107,11 @@ class Moodle:
         """Upload a local file to the user's draft area and return the draft item id.
 
         Pass the id returned by a first upload as `itemid` to put several files in the same draft area.
-        Never retried: after a timeout the file may already be stored, and a retry would fail as a duplicate.
+        Not retried after a timeout: the file may already be stored, and a retry would fail as a duplicate.
         """
+        return self._with_token(lambda: self._upload(path, itemid, filename))
+
+    def _upload(self, path: Path, itemid: int, filename: str | None) -> int:
         name = filename or path.name
         boundary = f"----moodle-mcp-{uuid.uuid4().hex}"
         fields = {"token": self._token, "filearea": "draft", "itemid": str(itemid), "filepath": "/"}
@@ -92,6 +133,8 @@ class Moodle:
         except (OSError, ValueError) as e:
             raise MoodleError(self._scrub(f"uploading {name}: {e}")) from None
         if isinstance(res, dict):  # an exception (e.g. uploads disabled for this token's service)
+            if res.get("errorcode") in REJECTED:
+                raise TokenRejectedError(TokenRejectedError.HELP)
             raise MoodleError(self._scrub(f"uploading {name}: {res.get('errorcode') or ''} {res.get('error') or res.get('message') or res}".strip()))
         if not res or res[0].get("error") or "itemid" not in res[0]:
             raise MoodleError(self._scrub(f"uploading {name}: {(res[0].get('error') if res else 'empty response')}"))
@@ -111,6 +154,9 @@ class Moodle:
 
     def download(self, url: str, path: Path) -> int:
         """Download a Moodle file to `path` (atomically) and return its size. Never overwrites."""
+        return self._with_token(lambda: self._download(url, path))
+
+    def _download(self, url: str, path: Path) -> int:
         if path.exists():
             raise FileExistsError(path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -121,6 +167,8 @@ class Moodle:
                 first = r.read(1 << 20)
                 # Moodle reports access errors as a 200 JSON body instead of the file.
                 if "json" in r.headers.get("Content-Type", "") and b'"errorcode"' in first[:500]:
+                    if any(f'"errorcode":"{code}"'.encode() in first.replace(b" ", b"") for code in REJECTED):
+                        raise TokenRejectedError(TokenRejectedError.HELP)
                     raise MoodleError(self._scrub(f"{url}: {first[:300].decode(errors='replace')}"))
                 chunk = first
                 while chunk:
